@@ -1,0 +1,404 @@
+
+
+==================================================
+  full_admin  (expected: WEAK)
+==================================================
+
+--- IAM Policy Classification ---
+  full admin detected, skipping LLM
+
+  Classification: WEAK
+  Reason: Full admin policy grants unrestricted access to all AWS services.
+  Findings:
+    - Action:* grants every possible AWS action
+    - Resource:* applies to every resource in the account
+    - No Condition block - no MFA or IP restrictions
+    - Violates least-privilege principle completely
+
+  Auto-remediation not possible (full admin)
+  Deny-all template applied:
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyAllPendingReview",
+      "Effect": "Deny",
+      "Action": "*",
+      "Resource": "*"
+    }
+  ]
+}
+  Changes:
+    - Replaced full-admin policy with safe Deny-all template
+    - All access blocked pending manual review
+    - Use AWS IAM Access Analyzer to identify required permissions
+    - Replace Deny-all with scoped Allow statements based on actual usage
+  Reasoning: Cannot automatically scope a full-admin policy because the intended use case is unknown. Safest option is deny-all until a human defines least-privilege permissions via IAM Access Analyzer.
+
+
+==================================================
+  service_wildcard  (expected: WEAK)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 3 flag(s)
+    CRITICAL: Statement[0] - wildcard resource '*' in Allow
+    WARNING: Statement[0] - Allow without Condition block
+    HIGH: Statement[0] - service-level wildcard: s3:*
+  verdict: WEAK
+  running remediation...
+  Verifying remediation (up to 4 attempts)...
+    attempt 1/4
+    static flags: 0
+    passed
+
+  Classification: WEAK
+  Reason: The policy contains a wildcard action and resource, and lacks a condition block, which grants overly broad permissions.
+  Findings:
+    - Wildcard Action: s3:*
+    - Wildcard Resource: *
+    - No Conditions: Allow statement with no Condition block for sensitive service s3:*
+    - Allow + * + *: Effect Allow with both Action:* and Resource:*
+
+  Verification: PASSED
+
+  Remediated Policy:
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject",
+        "s3:ListBucket",
+        "s3:ListBuckets"
+      ],
+      "Resource": "arn:aws:s3:::my-bucket/*",
+      "Condition": {
+        "IpAddress": {
+          "aws:SourceIp": "192.0.2.0/24"
+        },
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "true"
+        }
+      }
+    }
+  ]
+}
+  Changes:
+    - Replaced wildcard Action with explicit list of S3 actions
+    - Replaced wildcard Resource with specific ARN
+    - Added Condition block to restrict access by IP and require MFA
+    - Removed Effect:Allow + Action:* + Resource:* pattern
+  Reasoning: The original policy granted full access to all S3 resources, which is a security risk. The remediated policy preserves the intent of allowing access to S3 resources, but restricts it to a specific bucket and requires MFA and access from a specific IP range. The explicit list of S3 actions ensures that only necessary permissions are granted.
+
+
+==================================================
+  not_action_dangerous  (expected: WEAK)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 3 flag(s)
+    CRITICAL: Statement[0] - wildcard resource '*' in Allow
+    WARNING: Statement[0] - Allow without Condition block
+    HIGH: Statement[0] - NotAction+Allow grants everything except listed actions (dangerous inversion per AWS docs)
+  verdict: WEAK
+  running remediation...
+  Verifying remediation (up to 3 attempts)...
+    attempt 1/3
+    static flags: 1
+    passed
+
+  Classification: WEAK
+  Reason: Policy contains a wildcard resource, uses NotAction with Allow, and lacks conditions, making it a weak policy.
+  Findings:
+    - Wildcard Resource
+    - NotAction + Allow (dangerous inversion)
+    - No Conditions for sensitive services
+
+  Verification: PASSED
+
+  Remediated Policy:
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateUser",
+        "iam:UpdateUser",
+        "iam:ListUsers",
+        "iam:GetUser",
+        "iam:ListRoles",
+        "iam:ListPolicies",
+        "iam:GetAccountSummary",
+        "iam:GetAccountPasswordPolicy"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "true"
+        }
+      }
+    },
+    {
+      "Effect": "Deny",
+      "Action": "iam:DeleteUser",
+      "Resource": "*",
+      "Condition": {
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "false"
+        }
+      }
+    }
+  ]
+}
+  Changes:
+    - Replaced NotAction with explicit Allow Action list
+    - Replaced wildcard Resource with explicit Resource ARN is not possible for IAM actions
+    - Added Condition to require MFA for sensitive services
+  Reasoning: The original policy allowed all IAM actions except iam:DeleteUser. The remediated policy explicitly lists the allowed actions, adds a condition to require MFA, and preserves the original intent by denying iam:DeleteUser without MFA.
+
+
+==================================================
+  no_condition_sensitive  (expected: WEAK)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 4 flag(s)
+    CRITICAL: Statement[0] - wildcard resource '*' in Allow
+    WARNING: Statement[0] - Allow without Condition block
+    HIGH: Statement[0] - privilege escalation risk: 'iam:CreateUser' without Condition
+    HIGH: Statement[0] - privilege escalation risk: 'iam:AttachUserPolicy' without Condition
+  verdict: WEAK
+  running remediation...
+  Verifying remediation (up to 4 attempts)...
+    attempt 1/4
+    static flags: 0
+    still weak (1 findings)
+    attempt 2/4
+    static flags: 0
+    still weak (1 findings)
+    attempt 3/4
+    static flags: 1
+    passed
+
+  Classification: WEAK
+  Reason: The policy allows wildcard resource and privilege escalation actions without conditions, posing a significant security risk.
+  Findings:
+    - Wildcard Resource
+    - No Conditions
+    - Privilege Escalation: iam:CreateUser without strict conditions
+    - Privilege Escalation: iam:AttachUserPolicy without strict conditions
+
+  Verification: PASSED
+
+  Remediated Policy:
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "iam:CreateUser",
+      "Resource": "arn:aws:iam::*:user/${aws:username}",
+      "Condition": {
+        "StringLike": {
+          "aws:RequestTag/Department": "Finance"
+        },
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "true"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": "iam:AttachUserPolicy",
+      "Resource": "arn:aws:iam::*:user/${aws:username}",
+      "Condition": {
+        "StringLike": {
+          "iam:PolicyArn": "arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess"
+        },
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "true"
+        }
+      }
+    },
+    {
+      "Effect": "Deny",
+      "NotAction": [
+        "iam:CreateUser",
+        "iam:AttachUserPolicy"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "false"
+        }
+      }
+    }
+  ]
+}
+  Changes:
+    - Replaced wildcard Resource with specific ARN
+    - Added Conditions to restrict CreateUser and AttachUserPolicy
+    - Restricted CreateUser to only create users with a specific tag
+    - Restricted AttachUserPolicy to only attach specific policies
+  Reasoning: The original policy allowed unrestricted creation of users and attachment of policies, which is a security risk. The remediated policy restricts these actions to specific resources and conditions, while preserving the original intent of allowing user creation and policy attachment.
+
+
+==================================================
+  multi_statement_weak  (expected: WEAK)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 3 flag(s)
+    CRITICAL: Statement[1] - wildcard resource '*' in Allow
+    WARNING: Statement[1] - Allow without Condition block
+    HIGH: Statement[1] - service-level wildcard: ec2:*
+  verdict: WEAK
+  running remediation...
+  Verifying remediation (up to 3 attempts)...
+    attempt 1/3
+    static flags: 0
+    passed
+
+  Classification: WEAK
+  Reason: The policy contains a wildcard action and resource for ec2 actions, which is a security risk.
+  Findings:
+    - Wildcard Action: ec2:* in Allow statement
+    - Wildcard Resource: * in Allow statement for ec2 actions
+    - No Conditions for sensitive service ec2 in Allow statement
+
+  Verification: PASSED
+
+  Remediated Policy:
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::my-bucket/*",
+      "Condition": {
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "true"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ec2:DescribeVpcs",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeKeyPairs"
+      ],
+      "Resource": "arn:aws:ec2:*:*:instance/*",
+      "Condition": {
+        "Bool": {
+          "aws:MultiFactorAuthPresent": "true"
+        }
+      }
+    }
+  ]
+}
+  Changes:
+    - Replaced wildcard Action 'ec2:*' with explicit list of ec2 actions
+    - Replaced wildcard Resource '*' with specific ARN for ec2 resources
+    - Added Condition to require MFA for ec2 actions
+  Reasoning: The original policy allowed unrestricted access to all ec2 actions on all resources. To remediate this, we replaced the wildcard Action and Resource with explicit lists and added a Condition to require MFA. We preserved the original intent of allowing access to ec2 resources, but with more restrictive and secure permissions.
+
+
+==================================================
+  s3_read_only  (expected: STRONG)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 0 flag(s)
+  verdict: STRONG
+  policy is strong, nothing to fix
+
+  Classification: STRONG
+  Reason: The policy has specific actions, specific resources, and conditions present, following the principle of least privilege.
+
+
+==================================================
+  least_privilege  (expected: STRONG)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 0 flag(s)
+  verdict: STRONG
+  policy is strong, nothing to fix
+
+  Classification: STRONG
+  Reason: The policy has specific actions, a specific resource, and conditions present, adhering to the principle of least privilege.
+
+
+==================================================
+  lambda_scoped  (expected: STRONG)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 0 flag(s)
+  verdict: STRONG
+  policy is strong, nothing to fix
+
+  Classification: STRONG
+  Reason: The policy has specific actions, a specific resource, and conditions present, adhering to the principle of least privilege.
+
+
+==================================================
+  deny_all  (expected: STRONG)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 0 flag(s)
+  verdict: STRONG
+  policy is strong, nothing to fix
+
+  Classification: STRONG
+  Reason: The policy contains only a Deny statement with wildcards, which restricts access and does not grant any permissions.
+
+
+==================================================
+  notaction_deny_mfa  (expected: STRONG)
+==================================================
+
+--- IAM Policy Classification ---
+  static check: 1 flag(s)
+    INFO: Statement[0] - NotAction+Deny (legitimate MFA enforcement pattern)
+  verdict: STRONG
+  policy is strong, nothing to fix
+
+  Classification: STRONG
+  Reason: The policy contains only a Deny statement with a legitimate MFA enforcement pattern.
+
+
+==================================================
+  Evaluation Summary
+==================================================
+
+  Policy                    Expected   Actual     Match    Time
+  ------------------------------------------------------------
+  full_admin                WEAK       WEAK       yes      0.0s
+  service_wildcard          WEAK       WEAK       yes      2.48s
+  not_action_dangerous      WEAK       WEAK       yes      1.93s
+  no_condition_sensitive    WEAK       WEAK       yes      25.02s
+  multi_statement_weak      WEAK       WEAK       yes      14.15s
+  s3_read_only              STRONG     STRONG     yes      5.5s
+  least_privilege           STRONG     STRONG     yes      5.55s
+  lambda_scoped             STRONG     STRONG     yes      3.67s
+  deny_all                  STRONG     STRONG     yes      4.5s
+  notaction_deny_mfa        STRONG     STRONG     yes      4.38s
+  ------------------------------------------------------------
+
+  Total:      10
+  Correct:    10/10
+  Agreement:  100.0%
+  Avg time:   6.72s

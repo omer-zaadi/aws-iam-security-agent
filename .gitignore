@@ -1,0 +1,20 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# OS
+.DS_Store
+
+# Local scratch output (results/eval_results.txt is intentionally
+# committed as a reference run -- see README -- so it is NOT ignored here)
+/tmp/
+*.log
